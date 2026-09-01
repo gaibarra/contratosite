@@ -73,6 +73,36 @@ from io import BytesIO
 from .models import Partes
 from datetime import datetime
 
+
+TIPOS_HONORARIOS = frozenset({1, 2, 3})
+
+
+def sexo_desde_curp(curp):
+    """Devuelve H/M desde una CURP válida o ``None`` si no puede determinarse."""
+    curp_normalizada = "".join(str(curp or "").split()).upper()
+    if len(curp_normalizada) != 18:
+        return None
+    sexo = curp_normalizada[10]
+    return sexo if sexo in {"H", "M"} else None
+
+
+def calidad_segunda_parte(tipocontrato, sujeto):
+    """Resuelve la calidad de la segunda parte a partir del tipo y la CURP.
+
+    Para honorarios, una CURP no válida no permite generar ni capturar una
+    etiqueta de género. Los demás tipos conservan su comportamiento actual.
+    """
+    if sujeto.personaParte != 1:
+        return tipocontrato.enCalidadDe2, None
+
+    sexo = sexo_desde_curp(sujeto.curp)
+    if tipocontrato.id in TIPOS_HONORARIOS and sexo is None:
+        return None, None
+    if sexo == "H":
+        return tipocontrato.enCalidadDe2, sexo
+    return tipocontrato.enCalidadDe2f, sexo
+
+
 # --- API auxiliar: campos faltantes del Sujeto de Contrato ---
 @login_required(login_url="/login/")
 def partes_faltantes(request, id):
@@ -894,7 +924,6 @@ def contratos2(request, contrato_id=None, tipo_id=None):
         parte2 = request.POST.get("enc_nombreParte")
 
         enCalidadDe1 = tipocontratox.enCalidadDe1
-        enCalidadDe2 = tipocontratox.enCalidadDe2
 
         lugarContrato = request.POST.get("lugarContrato")
         ciudadContrato = "Mérida"
@@ -960,6 +989,14 @@ def contratos2(request, contrato_id=None, tipo_id=None):
             return HttpResponseRedirect('/cto/contratos/new')
 
         if not contrato_id:
+            enCalidadDe2, _ = calidad_segunda_parte(tip, suj)
+            if enCalidadDe2 is None:
+                messages.error(
+                    request,
+                    'La CURP del sujeto debe tener 18 caracteres e indicar H o M para registrar un contrato de honorarios.',
+                )
+                return redirect('cto:contrato_new_tipo', tipo_id=tipocontrato)
+
             enc = Contratos(
                 tipocontrato=tip,
                 datecontrato=datecontrato,
@@ -1169,6 +1206,13 @@ def coverletter_export(request, id):
     valic = Valida.objects.filter(tipocontrato_id=tipoc.id)
     # Datos del contratado **sujeto del contrato
     partes = Partes.objects.get(id=contratos.parte2_id)
+    calidad_parte2, sexo_parte2 = calidad_segunda_parte(tipoc, partes)
+    if calidad_parte2 is None:
+        messages.error(
+            request,
+            'No se puede generar el contrato de honorarios: corrija la CURP del sujeto para que tenga 18 caracteres e indique H o M.',
+        )
+        return redirect('cto:contrato_edit', contrato_id=id)
     patron = Partes.objects.get(id=164)  # Datos del contratante
     secue = Secuencia.objects.filter(
         tipocontrato_id=tipoc.id).first()  # Primer parrafo del contrato
@@ -1303,20 +1347,10 @@ def coverletter_export(request, id):
             xnombreParte = partes.nombreParte
         # messages.info(request, message="Registrar: Título del Sujeto del Contrato")
 
-    if partes.curp:
-        xcurp = partes.curp[10:11]
-    else:
-        xcurp = "X"
-
-    if xcurp == "H":
-        xelolaParte = "EL"
-        xenCalidadDe2 = tipoc.enCalidadDe2
-        yenCalidadDe2 = tipoc.enCalidadDe2
-
-    else:
-        xelolaParte = "LA"
-        xenCalidadDe2 = tipoc.enCalidadDe2f
-        yenCalidadDe2 = tipoc.enCalidadDe2f
+    xcurp = sexo_parte2 or "X"
+    xelolaParte = "EL" if xcurp == "H" else "LA"
+    xenCalidadDe2 = calidad_parte2
+    yenCalidadDe2 = calidad_parte2
 
     xenCalidadDe2 = textox.replace("@enCalidadDe2", xenCalidadDe2)
 
@@ -1439,23 +1473,7 @@ def coverletter_export(request, id):
             textosecue = textosecue.replace(
                 "@enCalidadDe1", tipoc.enCalidadDe1)
 
-            if partes.personaParte == 1:
-                xcurp = partes.curp[10:11]
-                if xcurp == "H":
-                    xelolaParte = "EL"
-                    xenCalidadDe2 = tipoc.enCalidadDe2
-                    textosecue = textosecue.replace(
-                        "@enCalidadDe2", xenCalidadDe2)
-                else:
-                    xelolaParte = "LA"
-                    xenCalidadDe2 = tipoc.enCalidadDe2f
-                    textosecue = textosecue.replace(
-                        "@enCalidadDe2", xenCalidadDe2)
-
-            else:
-                xelolaParte = ""
-                xenCalidadDe2 = tipoc.enCalidadDe2
-                textosecue = textosecue.replace("@enCalidadDe2", xenCalidadDe2)
+            textosecue = textosecue.replace("@enCalidadDe2", calidad_parte2)
 
             if partes.personaParte == 1:
                 if partes.fecha_ingreso:
@@ -1915,7 +1933,7 @@ def coverletter_export(request, id):
                 else:
                     textosecue = textosecue.replace("@edadParte", "**********")
 
-                sexo = partes.curp[10:11]
+                sexo = sexo_parte2
 
                 if sexo == "H":
                     textosecue = textosecue.replace("@sexoParte", "MASCULINO")
@@ -1948,7 +1966,7 @@ def coverletter_export(request, id):
             textosecue = textosecue.replace(
                 "@enCalidadDe1", contratos.enCalidadDe1)
             textosecue = textosecue.replace(
-                "@enCalidadDe2", contratos.enCalidadDe2)
+                "@enCalidadDe2", calidad_parte2)
             textosecue = textosecue.replace(
                 "@domicilioPatron", patron.domicilioParte)
             textosecue = textosecue.replace("@importeContrato", currency)
@@ -1982,9 +2000,6 @@ def coverletter_export(request, id):
             paragraph_format.space_after = Pt(3)
             paragraph_format.left_indent = Inches(0.4)
             paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-
-            if partes.personaParte == 1:
-                xcurp = partes.curp[10:11]
 
     dtable = document.add_table(rows=3, cols=2)
     dtable.style = "TableNormal"
