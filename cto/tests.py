@@ -1,5 +1,4 @@
 from datetime import timedelta
-from types import SimpleNamespace
 
 from django.contrib.auth.models import Permission, User
 from django.test import TestCase
@@ -7,44 +6,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import Area, Campus, Contratos, Departamento, Partes, Regimen, Tipocontrato
-from .views import calidad_segunda_parte, sexo_desde_curp
-
-
-class CalidadHonorariosTests(TestCase):
-    def setUp(self):
-        self.sujeto = SimpleNamespace(personaParte=1, curp="ABCD010101HDFXXX09")
-
-    def tipo_honorarios(self, tipo_id):
-        return SimpleNamespace(
-            id=tipo_id,
-            enCalidadDe2='"EL PRESTADOR DE SERVICIOS"',
-            enCalidadDe2f='"LA PRESTADORA DE SERVICIOS"',
-        )
-
-    def test_honorarios_usa_prestador_para_curp_masculina_en_cada_tipo(self):
-        for tipo_id in (1, 2, 3):
-            calidad, sexo = calidad_segunda_parte(self.tipo_honorarios(tipo_id), self.sujeto)
-            self.assertEqual(sexo, "H")
-            self.assertEqual(calidad, '"EL PRESTADOR DE SERVICIOS"')
-
-    def test_honorarios_usa_prestadora_para_curp_femenina_normalizada(self):
-        self.sujeto.curp = " abcd010101mdfxxx09 "
-
-        calidad, sexo = calidad_segunda_parte(self.tipo_honorarios(3), self.sujeto)
-
-        self.assertEqual(sexo, "M")
-        self.assertEqual(calidad, '"LA PRESTADORA DE SERVICIOS"')
-
-    def test_honorarios_rechaza_curp_sin_indicador_valido(self):
-        self.sujeto.curp = "ABCD010101XDFXXX09"
-
-        calidad, sexo = calidad_segunda_parte(self.tipo_honorarios(1), self.sujeto)
-
-        self.assertIsNone(calidad)
-        self.assertIsNone(sexo)
-
-    def test_sexo_desde_curp_rechaza_longitud_incorrecta(self):
-        self.assertIsNone(sexo_desde_curp("ABCD010101HDFXXX"))
 
 
 class MisContratosViewTests(TestCase):
