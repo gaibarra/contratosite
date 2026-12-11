@@ -1,3 +1,4 @@
+from .activities import normalize_activities
 from django import forms
 from django.forms import ModelForm
 from django.db.models import IntegerField
@@ -44,7 +45,20 @@ class DepartamentoForm(forms.ModelForm):
 
 
         
-class PartesForm(ModelForm):
+class ActivitiesFormMixin:
+    def clean_actividadesParte(self):
+        return normalize_activities(self.cleaned_data.get('actividadesParte'))
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        field = self.fields['actividadesParte']
+        field.widget = forms.Textarea(attrs={'rows': 8})
+        field.help_text = 'Escribe una actividad por línea, sin tabulaciones ni espacios para alinear. El contrato las mostrará alineadas a la izquierda.'
+        if not self.is_bound:
+            self.initial['actividadesParte'] = normalize_activities(self.initial.get('actividadesParte'))
+
+
+class PartesForm(ActivitiesFormMixin, ModelForm):
     
     # rfc = forms.CharField(validators=[validate_rfc])
 
@@ -127,7 +141,7 @@ class PartesForm(ModelForm):
         # self.fields['parentesco1'].required = True
 
 
-class PartesForm2(ModelForm):
+class PartesForm2(ActivitiesFormMixin, ModelForm):
     
     
     # rfc = forms.CharField(validators=[validate_rfc])

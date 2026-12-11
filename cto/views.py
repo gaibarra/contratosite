@@ -1,3 +1,4 @@
+from .activities import add_clause_activities
 # from json.decoder import JSONDecoder
 # from typing import Any, Dict
 from django.conf.urls import url
@@ -1477,14 +1478,6 @@ def coverletter_export(request, id):
                     textosecue = textosecue.replace(
                         "@actividadesPuesto", "**********")
 
-                if partes.actividadesParte:
-                    # print(secue.id)
-                    textosecue = textosecue.replace(
-                        "@actividadesContrato", partes.actividadesParte)
-                else:
-                    textosecue = textosecue.replace(
-                        "@actividadesContrato", "")
-
                 if partes.titulo_profParte:
                     textosecue = textosecue.replace(
                         "@titulo_profParte", partes.titulo_profParte)
@@ -1622,9 +1615,9 @@ def coverletter_export(request, id):
                     "CATEDRÁTICO UNIVERSITARIO Y ASESOR", "CATEDRÁTICA UNIVERSITARIA Y ASESORA")
                 textosecue = textosecue.replace("este último", "esta última")
             if secue.identificador == ".":
-                p005.add_run(textosecue, style='CommentsStyle').bold = False
+                add_clause_activities(p005, textosecue, partes.actividadesParte, bold=False)
             else:
-                p005.add_run(textosecue, style='CommentsStyle').bold = True
+                add_clause_activities(p005, textosecue, partes.actividadesParte, bold=True)
             paragraph_format = p005.paragraph_format
             paragraph_format.space_before = Pt(0)
             paragraph_format.space_after = Pt(0)
@@ -1891,22 +1884,17 @@ def coverletter_export(request, id):
                 textosecue = textosecue.replace(
                     "@nacionalidadParte", "**********")
 
-            ano = partes.rfc[4:6]
-            mes = partes.rfc[6:8]
-            dia = partes.rfc[8:10]
-
-            # Convertir el año a un entero
-            xano = int(ano)
-
-            # Si el año es menor que 50, asumimos que es 2000 o posterior
-            if xano < 40:
-                xano += 2000
-            else:
-                xano += 1900
-
             if partes.personaParte == 1:
-                fecha_nacimiento = date(xano, int(mes), int(dia))
-                edad = calcular_edad_anos(fecha_nacimiento)
+                # Un RFC incompleto o con una fecha inválida no debe impedir
+                # descargar el contrato ni producir una edad inventada.
+                try:
+                    rfc = (partes.rfc or "").strip()
+                    xano = int(rfc[4:6])
+                    xano += 2000 if xano < 40 else 1900
+                    fecha_nacimiento = date(xano, int(rfc[6:8]), int(rfc[8:10]))
+                    edad = calcular_edad_anos(fecha_nacimiento)
+                except ValueError:
+                    edad = None
                 # print(f'la edad es {edad} años')
 
                 if edad:
@@ -1915,7 +1903,7 @@ def coverletter_export(request, id):
                 else:
                     textosecue = textosecue.replace("@edadParte", "**********")
 
-                sexo = partes.curp[10:11]
+                sexo = (partes.curp or "")[10:11]
 
                 if sexo == "H":
                     textosecue = textosecue.replace("@sexoParte", "MASCULINO")
